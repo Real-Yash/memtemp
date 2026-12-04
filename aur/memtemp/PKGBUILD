@@ -10,7 +10,7 @@ depends=('gcc-libs')
 makedepends=('cargo')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
 # Update after pushing the v${pkgver} tag: run `updpkgsums` in this directory.
-sha256sums=('SKIP')
+sha256sums=('9bd2c60b513b47083af7e5269ad15b72dc8695100a0341405e1920c76d48931e')
 
 prepare() {
   cd "${pkgname}-${pkgver}"
