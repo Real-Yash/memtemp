@@ -91,6 +91,7 @@ impl MemoryData {
 }
 
 #[derive(Debug, Default, Clone)]
+#[allow(dead_code)]
 pub struct NetIface {
     pub name: String,
     pub rx_bytes: u64,
@@ -107,6 +108,7 @@ pub struct NetData {
 }
 
 #[derive(Debug, Default, Clone)]
+#[allow(dead_code)]
 pub struct DiskIo {
     pub name: String,
     pub read_bytes: u64,
@@ -116,6 +118,7 @@ pub struct DiskIo {
 }
 
 #[derive(Debug, Default, Clone)]
+#[allow(dead_code)]
 pub struct Mount {
     pub device: String,
     pub mount_point: String,
@@ -155,6 +158,7 @@ pub struct ProcessInfo {
 }
 
 #[derive(Debug, Default, Clone)]
+#[allow(dead_code)]
 pub struct TempSensor {
     pub id: String,
     pub name: String,

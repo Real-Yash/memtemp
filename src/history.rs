@@ -22,14 +22,6 @@ impl History {
         self.data.push_back(value);
     }
 
-    pub fn len(&self) -> usize {
-        self.data.len()
-    }
-
-    pub fn last(&self) -> f64 {
-        self.data.back().copied().unwrap_or(0.0)
-    }
-
     pub fn max(&self) -> f64 {
         self.data.iter().copied().fold(0.0_f64, f64::max)
     }
@@ -40,14 +32,6 @@ impl History {
             .iter()
             .enumerate()
             .map(|(i, v)| (i as f64, *v))
-            .collect()
-    }
-
-    /// Values quantized into u64 for ratatui Sparkline widgets.
-    pub fn spark(&self, scale: f64) -> Vec<u64> {
-        self.data
-            .iter()
-            .map(|v| ((*v * scale).round().max(0.0)) as u64)
             .collect()
     }
 }

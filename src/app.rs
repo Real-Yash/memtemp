@@ -351,12 +351,6 @@ impl App {
         self.regions.push((rect, action));
     }
 
-    pub fn is_hovered(&self, rect: Rect) -> bool {
-        self.hover_pos
-            .map(|p| rect.contains(p.into()))
-            .unwrap_or(false)
-    }
-
     pub fn open_details(&mut self) {
         let Some(p) = self.selected_process().cloned() else { return };
         let base = format!("/proc/{}", p.pid);

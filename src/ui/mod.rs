@@ -7,13 +7,11 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use ratatui::Frame;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub bg: Color,
     pub panel: Color,
-    pub panel_alt: Color,
     pub border: Color,
     pub border_dim: Color,
     pub text: Color,
@@ -24,7 +22,6 @@ pub struct Palette {
     pub disk: Color,
     pub net_down: Color,
     pub net_up: Color,
-    pub ok: Color,
     pub red: Color,
     pub blue: Color,
 }
@@ -46,34 +43,34 @@ pub struct ThemeDef {
 
 pub const THEMES: &[ThemeDef] = &[
     ThemeDef { name: "Default", p: Palette {
-        bg: Color::Rgb(16, 18, 24), panel: Color::Rgb(24, 28, 36), panel_alt: Color::Rgb(30, 35, 45),
+        bg: Color::Rgb(16, 18, 24), panel: Color::Rgb(24, 28, 36),
         border: Color::Rgb(70, 80, 96), border_dim: Color::Rgb(46, 54, 68), text: Color::Rgb(220, 226, 235), muted: Color::Rgb(140, 150, 165),
         cpu: Color::Rgb(139, 130, 255), gpu: Color::Rgb(90, 200, 230), mem: Color::Rgb(110, 210, 150), disk: Color::Rgb(240, 185, 90),
-        net_down: Color::Rgb(90, 200, 230), net_up: Color::Rgb(139, 130, 255), ok: Color::Rgb(110, 210, 150), red: Color::Rgb(235, 110, 110), blue: Color::Rgb(100, 160, 255),
+        net_down: Color::Rgb(90, 200, 230), net_up: Color::Rgb(139, 130, 255), red: Color::Rgb(235, 110, 110), blue: Color::Rgb(100, 160, 255),
     }},
     ThemeDef { name: "Midnight", p: Palette {
-        bg: Color::Rgb(14, 20, 30), panel: Color::Rgb(20, 28, 40), panel_alt: Color::Rgb(26, 36, 50),
+        bg: Color::Rgb(14, 20, 30), panel: Color::Rgb(20, 28, 40),
         border: Color::Rgb(62, 86, 112), border_dim: Color::Rgb(42, 58, 78), text: Color::Rgb(210, 225, 240), muted: Color::Rgb(130, 150, 175),
         cpu: Color::Rgb(120, 170, 255), gpu: Color::Rgb(90, 210, 210), mem: Color::Rgb(120, 210, 170), disk: Color::Rgb(240, 190, 110),
-        net_down: Color::Rgb(90, 210, 210), net_up: Color::Rgb(120, 170, 255), ok: Color::Rgb(120, 210, 170), red: Color::Rgb(230, 110, 120), blue: Color::Rgb(120, 170, 255),
+        net_down: Color::Rgb(90, 210, 210), net_up: Color::Rgb(120, 170, 255), red: Color::Rgb(230, 110, 120), blue: Color::Rgb(120, 170, 255),
     }},
     ThemeDef { name: "Nord", p: Palette {
-        bg: Color::Rgb(46, 52, 64), panel: Color::Rgb(59, 66, 82), panel_alt: Color::Rgb(67, 76, 94),
+        bg: Color::Rgb(46, 52, 64), panel: Color::Rgb(59, 66, 82),
         border: Color::Rgb(94, 110, 135), border_dim: Color::Rgb(76, 86, 106), text: Color::Rgb(229, 233, 240), muted: Color::Rgb(171, 185, 205),
         cpu: Color::Rgb(180, 142, 173), gpu: Color::Rgb(136, 192, 208), mem: Color::Rgb(163, 190, 140), disk: Color::Rgb(235, 203, 139),
-        net_down: Color::Rgb(136, 192, 208), net_up: Color::Rgb(180, 142, 173), ok: Color::Rgb(163, 190, 140), red: Color::Rgb(191, 97, 106), blue: Color::Rgb(129, 161, 193),
+        net_down: Color::Rgb(136, 192, 208), net_up: Color::Rgb(180, 142, 173), red: Color::Rgb(191, 97, 106), blue: Color::Rgb(129, 161, 193),
     }},
     ThemeDef { name: "Gruvbox", p: Palette {
-        bg: Color::Rgb(35, 34, 33), panel: Color::Rgb(45, 43, 41), panel_alt: Color::Rgb(55, 52, 48),
+        bg: Color::Rgb(35, 34, 33), panel: Color::Rgb(45, 43, 41),
         border: Color::Rgb(110, 100, 90), border_dim: Color::Rgb(74, 68, 62), text: Color::Rgb(220, 205, 170), muted: Color::Rgb(160, 145, 125),
         cpu: Color::Rgb(210, 140, 160), gpu: Color::Rgb(140, 185, 170), mem: Color::Rgb(170, 185, 90), disk: Color::Rgb(235, 180, 85),
-        net_down: Color::Rgb(140, 185, 170), net_up: Color::Rgb(210, 140, 160), ok: Color::Rgb(170, 185, 90), red: Color::Rgb(225, 90, 75), blue: Color::Rgb(130, 165, 175),
+        net_down: Color::Rgb(140, 185, 170), net_up: Color::Rgb(210, 140, 160), red: Color::Rgb(225, 90, 75), blue: Color::Rgb(130, 165, 175),
     }},
     ThemeDef { name: "Mono", p: Palette {
-        bg: Color::Rgb(14, 16, 14), panel: Color::Rgb(20, 24, 20), panel_alt: Color::Rgb(26, 30, 26),
+        bg: Color::Rgb(14, 16, 14), panel: Color::Rgb(20, 24, 20),
         border: Color::Rgb(70, 95, 70), border_dim: Color::Rgb(45, 62, 45), text: Color::Rgb(200, 220, 200), muted: Color::Rgb(130, 155, 130),
         cpu: Color::Rgb(140, 220, 140), gpu: Color::Rgb(120, 210, 180), mem: Color::Rgb(150, 230, 120), disk: Color::Rgb(210, 210, 120),
-        net_down: Color::Rgb(120, 210, 180), net_up: Color::Rgb(140, 220, 140), ok: Color::Rgb(150, 230, 120), red: Color::Rgb(230, 120, 110), blue: Color::Rgb(130, 190, 170),
+        net_down: Color::Rgb(120, 210, 180), net_up: Color::Rgb(140, 220, 140), red: Color::Rgb(230, 120, 110), blue: Color::Rgb(130, 190, 170),
     }},
 ];
 
@@ -111,8 +108,6 @@ pub fn BG() -> Color { theme().bg }
 #[allow(non_snake_case)]
 pub fn PANEL() -> Color { theme().panel }
 #[allow(non_snake_case)]
-pub fn PANEL_ALT() -> Color { theme().panel_alt }
-#[allow(non_snake_case)]
 pub fn BORDER() -> Color { theme().border }
 #[allow(non_snake_case)]
 pub fn BORDER_DIM() -> Color { theme().border_dim }
@@ -132,8 +127,6 @@ pub fn DISK_C() -> Color { theme().disk }
 pub fn NET_DOWN_C() -> Color { theme().net_down }
 #[allow(non_snake_case)]
 pub fn NET_UP_C() -> Color { theme().net_up }
-#[allow(non_snake_case)]
-pub fn OK() -> Color { theme().ok }
 #[allow(non_snake_case)]
 pub fn CYAN() -> Color { theme().cyan() }
 #[allow(non_snake_case)]
@@ -170,14 +163,6 @@ pub fn format_rate(bytes: f64) -> String {
     format!("{}/s", format_bytes(bytes))
 }
 
-pub fn border() -> Block<'static> {
-    Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BORDER()))
-        .style(Style::default().bg(PANEL()))
-}
-
 pub fn panel_block(title: Line<'static>, accent: Color) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
@@ -185,12 +170,6 @@ pub fn panel_block(title: Line<'static>, accent: Color) -> Block<'static> {
         .border_style(Style::default().fg(accent))
         .title(title)
         .style(Style::default().bg(PANEL()))
-}
-
-pub fn panel_title(label: &str, accent: Color) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(format!(" {} ", label), Style::default().fg(accent).add_modifier(Modifier::BOLD)),
-    ])
 }
 
 fn local_time_string() -> String {

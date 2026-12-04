@@ -1,11 +1,10 @@
 use crate::app::{Action, App, SIGNALS, SortKey};
-use crate::ui::{border, format_bytes, format_rate, panel_block, theme_count, theme_index, theme_name, BLUE, BORDER, BORDER_DIM, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, PANEL, RED, TEXT, YELLOW};
+use crate::ui::{format_bytes, format_rate, panel_block, theme_count, theme_index, theme_name, BLUE, BORDER_DIM, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, PANEL, RED, TEXT, YELLOW};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Axis, Block, Borders, Chart, Clear, Dataset, GraphType, Paragraph, Row, Table, Wrap,
+    Axis, Chart, Clear, Dataset, GraphType, Paragraph, Row, Table, Wrap,
 };
 use ratatui::Frame;
 
