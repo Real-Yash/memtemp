@@ -30,18 +30,14 @@ A single combined view: CPU history and per-core bars, GPU/VRAM, RAM/swap, live 
 
 ## Build & run
 
-The Rust toolchain lives under `/home/yash/Games/rust`, outside your home directory:
+With a Rust toolchain installed (`cargo` on your `PATH`):
 
 ```bash
-export RUSTUP_HOME=/home/yash/Games/rust/rustup
-export CARGO_HOME=/home/yash/Games/rust/cargo
-export PATH="$CARGO_HOME/bin:$PATH"
-
 cargo build --release
 ./target/release/memtemp
 ```
 
-Or just use the launcher:
+Or use the launcher (builds the release binary if needed, then runs it):
 
 ```bash
 ./run.sh
