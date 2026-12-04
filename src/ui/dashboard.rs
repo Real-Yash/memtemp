@@ -1,5 +1,5 @@
 use crate::app::{Action, App, SIGNALS, SortKey};
-use crate::ui::{border, format_bytes, format_rate, BG, BLUE, BORDER, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MAGENTA, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, OK, PANEL, RED, TEXT, YELLOW};
+use crate::ui::{border, format_bytes, format_rate, BLUE, BORDER, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, PANEL, RED, TEXT, YELLOW};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::Marker;
@@ -86,7 +86,7 @@ fn draw_cpu(f: &mut Frame, area: Rect, app: &App) {
     let chart = Chart::new(datasets)
         .block(border().title(title))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, points.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .x_axis(Axis::default().bounds([0.0, points.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled(app.history_window(), Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
         .y_axis(Axis::default().bounds([0.0, 100.0]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled("50", Style::default().fg(MUTED)), Span::styled("100", Style::default().fg(MUTED))]));
     f.render_widget(chart, chunks[0]);
 
@@ -216,7 +216,7 @@ fn draw_disk(f: &mut Frame, area: Rect, app: &App) {
             Span::styled(format_rate(total_w), Style::default().fg(TEXT)),
         ])))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, read.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .x_axis(Axis::default().bounds([0.0, read.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled(app.history_window(), Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
         .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
     f.render_widget(chart, chunks[0]);
 
@@ -257,7 +257,7 @@ fn draw_network(f: &mut Frame, area: Rect, app: &App) {
     let chart = Chart::new(datasets)
         .block(border().title(Span::styled(" Network ", Style::default().fg(NET_DOWN_C).add_modifier(Modifier::BOLD))).title_bottom(Line::from(legend)))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, rx.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .x_axis(Axis::default().bounds([0.0, rx.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled(app.history_window(), Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
         .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
     f.render_widget(chart, area);
 }
@@ -273,12 +273,13 @@ fn draw_processes(f: &mut Frame, area: Rect, app: &mut App) {
 
     let mut regions = Vec::new();
     let rows: Vec<Row> = visible[start..end].iter().enumerate().map(|(offset, idx)| {
+        let visible_index = start + offset;
         let p = &app.procs[*idx];
-        let selected = *idx == sel;
+        let selected = visible_index == sel;
         let style = if selected { Style::default().bg(CPU_C).fg(Color::Rgb(11, 13, 18)).add_modifier(Modifier::BOLD) } else { Style::default().fg(TEXT) };
         let name_w = area.width.saturating_sub(26) as usize;
         let name = truncate(&p.name, name_w.max(8));
-        regions.push((Rect::new(area.x + 1, area.y + 3 + offset as u16, area.width.saturating_sub(2), 1), *idx));
+        regions.push((Rect::new(area.x + 1, area.y + 3 + offset as u16, area.width.saturating_sub(2), 1), visible_index));
         Row::new(vec![
             cell_span(format!(" {}", p.pid), style),
             cell_span(format!("{:>4.0}", p.cpu), if selected { style } else { Style::default().fg(usage_color(p.cpu / 100.0)) }),
@@ -329,6 +330,7 @@ fn draw_sort_menu(f: &mut Frame, area: Rect, app: &mut App) {
     let rect = centered(area, 38, 12);
     f.render_widget(Clear, rect);
     f.render_widget(Block::default().title(" Sort by ").borders(Borders::ALL).border_style(Style::default().fg(CPU_C)).style(Style::default().bg(PANEL)), rect);
+    app.register(rect, Action::CloseOverlay);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     for (i, key) in SortKey::all().iter().enumerate() {
         let selected = i == app.sort_choice;
@@ -345,6 +347,7 @@ fn draw_kill_menu(f: &mut Frame, area: Rect, pid: u32, app: &mut App) {
     let rect = centered(area, 46, 12);
     f.render_widget(Clear, rect);
     f.render_widget(Block::default().title(format!(" Signal PID {} ({}) ", pid, name)).borders(Borders::ALL).border_style(Style::default().fg(RED)).style(Style::default().bg(PANEL)), rect);
+    app.register(rect, Action::CloseOverlay);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     for (i, (name, sig)) in SIGNALS.iter().enumerate() {
         let selected = i == app.signal_choice;
@@ -358,8 +361,9 @@ fn draw_kill_menu(f: &mut Frame, area: Rect, pid: u32, app: &mut App) {
 }
 
 fn draw_detail(f: &mut Frame, area: Rect, app: &mut App) {
-    let Some(d) = &app.detail else { return };
     let rect = centered(area, area.width.saturating_sub(8).min(100), area.height.saturating_sub(4).min(28));
+    app.register(rect, Action::CloseOverlay);
+    let Some(d) = &app.detail else { return };
     f.render_widget(Clear, rect);
     f.render_widget(Block::default().title(format!(" Process {} - {} ", d.pid, d.name)).borders(Borders::ALL).border_style(Style::default().fg(CPU_C)).style(Style::default().bg(PANEL)), rect);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));

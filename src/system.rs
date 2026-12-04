@@ -31,7 +31,6 @@ pub struct HostInfo {
     pub kernel: String,
     pub distro: String,
     pub cpu_model: String,
-    pub cores: usize,
     pub clk_tck: f64,
 }
 
@@ -250,7 +249,7 @@ fn read_net() -> HashMap<String, (u64, u64)> {
 }
 
 fn is_real_disk(name: &str) -> bool {
-    ["sd", "nvme", "vd", "xvd", "hd", "mmcblk", "loop"]
+    ["sd", "nvme", "vd", "xvd", "hd", "mmcblk"]
         .iter()
         .any(|p| name.starts_with(p))
 }
@@ -300,6 +299,30 @@ fn distro_name() -> String {
         }
     }
     "Linux".to_string()
+}
+
+/// Read the temperature of the trip point actually marked as critical,
+/// instead of blindly assuming trip_point_0 is critical (it is often
+/// passive/active on real hardware).
+fn critical_trip_temp(dir: &Path) -> Option<f64> {
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(idx) = name
+            .strip_prefix("trip_point_")
+            .and_then(|s| s.strip_suffix("_type"))
+        else { continue };
+        let is_critical = read(entry.path())
+            .map(|s| s.trim() == "critical")
+            .unwrap_or(false);
+        if is_critical {
+            return read(dir.join(format!("trip_point_{}_temp", idx)))
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|v| v / 1000.0);
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -382,20 +405,19 @@ impl Collector {
         if cpu_model.is_empty() {
             cpu_model = "Unknown CPU".to_string();
         }
-        let cores = read_cpu_times().len().saturating_sub(1).max(1);
+        let cpu_times = read_cpu_times();
         let host = HostInfo {
             hostname: read("/proc/sys/kernel/hostname").unwrap_or_else(|| "localhost".into()).trim().to_string(),
             kernel: read("/proc/sys/kernel/osrelease").unwrap_or_else(|| "unknown".into()).trim().to_string(),
             distro: distro_name(),
             cpu_model,
-            cores,
             clk_tck,
         };
         let users = read_users();
         let mut c = Self {
             host,
             users,
-            prev_cpu: read_cpu_times(),
+            prev_cpu: cpu_times,
             prev_net: read_net(),
             prev_disk: read_diskstats(),
             prev_proc: HashMap::new(),
@@ -421,7 +443,6 @@ impl Collector {
 
     pub fn collect_cpu(&mut self) -> CpuData {
         let cur = read_cpu_times();
-        let elapsed = self.elapsed();
         let mut per_core = Vec::new();
         let mut total = 0.0;
 
@@ -452,7 +473,6 @@ impl Collector {
                 })
             })
             .unwrap_or(0.0) as u64;
-        let _ = elapsed;
         CpuData { per_core, total, freq_mhz }
     }
 
@@ -767,9 +787,7 @@ impl Collector {
                     continue;
                 };
                 let label = read(dir.join("type")).unwrap_or_else(|| name.to_string()).trim().to_string();
-                let crit = read(dir.join("trip_point_0_temp"))
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .map(|v| v / 1000.0);
+                let crit = critical_trip_temp(&dir);
                 out.push(TempSensor {
                     id: name.to_string(),
                     name: label.clone(),

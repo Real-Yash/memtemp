@@ -18,52 +18,6 @@ pub const SIGNALS: &[(&str, i32)] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dashboard {
-    Overview,
-    Processes,
-    Temperature,
-    Usage,
-}
-
-impl Dashboard {
-    pub fn all() -> [Self; 4] {
-        [Self::Overview, Self::Processes, Self::Temperature, Self::Usage]
-    }
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Overview => "Overview",
-            Self::Processes => "Processes",
-            Self::Temperature => "Temperature",
-            Self::Usage => "Usage",
-        }
-    }
-    pub fn key(self) -> char {
-        match self {
-            Self::Overview => '1',
-            Self::Processes => '2',
-            Self::Temperature => '3',
-            Self::Usage => '4',
-        }
-    }
-    fn next(self) -> Self {
-        match self {
-            Self::Overview => Self::Processes,
-            Self::Processes => Self::Temperature,
-            Self::Temperature => Self::Usage,
-            Self::Usage => Self::Overview,
-        }
-    }
-    fn prev(self) -> Self {
-        match self {
-            Self::Overview => Self::Usage,
-            Self::Processes => Self::Overview,
-            Self::Temperature => Self::Processes,
-            Self::Usage => Self::Temperature,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
     Pid,
     Name,
@@ -112,7 +66,6 @@ pub struct ProcessDetail {
 /// An action bound to a screen region for mouse interaction.
 #[derive(Debug, Clone)]
 pub enum Action {
-    Dashboard(Dashboard),
     SelectProcess(usize),
     Scroll(i32),
     Sort(usize),
@@ -120,13 +73,11 @@ pub enum Action {
     CloseOverlay,
     Quit,
     Interval(i64),
-    SearchFocus,
     Help,
 }
 
 pub struct App {
     pub running: bool,
-    pub dashboard: Dashboard,
     pub collector: Collector,
     pub host: HostInfo,
 
@@ -149,7 +100,10 @@ pub struct App {
     pub interval_ms: u64,
     pub last_refresh: Instant,
 
+    /// Row index into `visible_processes()` (used for rendering/scrolling).
     pub proc_selected: usize,
+    /// PID the selection is anchored to, so it survives sorting and refreshes.
+    pub selected_pid: Option<u32>,
     pub proc_sort: SortKey,
     pub proc_reverse: bool,
     pub search: String,
@@ -162,7 +116,7 @@ pub struct App {
     pub detail: Option<ProcessDetail>,
     pub detail_scroll: usize,
     pub hover_pos: Option<(u16, u16)>,
-    pub last_click: Option<(Instant, usize)>,
+    pub last_click: Option<(Instant, u32)>,
     pub message: Option<String>,
     pub message_error: bool,
     pub message_at: Instant,
@@ -177,7 +131,6 @@ impl App {
         let host = collector.host().clone();
         let mut app = Self {
             running: true,
-            dashboard: Dashboard::Overview,
             collector,
             host,
             cpu: CpuData::default(),
@@ -197,6 +150,7 @@ impl App {
             interval_ms: 1000,
             last_refresh: Instant::now(),
             proc_selected: 0,
+            selected_pid: None,
             proc_sort: SortKey::Cpu,
             proc_reverse: true,
             search: String::new(),
@@ -244,9 +198,7 @@ impl App {
         }
         self.hist_temp.retain(|id, _| self.temps.iter().any(|t| &t.id == id));
 
-        if !self.procs.is_empty() && self.proc_selected >= self.procs.len() {
-            self.proc_selected = self.procs.len() - 1;
-        }
+        self.sync_selection();
         self.last_refresh = Instant::now();
     }
 
@@ -264,6 +216,67 @@ impl App {
             };
             if reverse { ord.reverse() } else { ord }
         });
+    }
+
+    /// Re-resolve the row index after sorting, filtering or refreshing.
+    /// The highlight is anchored to a PID, so a process keeps its selection
+    /// even when it moves to a different row.
+    fn sync_selection(&mut self) {
+        let visible = self.visible_processes();
+        if visible.is_empty() {
+            self.proc_selected = 0;
+            return;
+        }
+        if let Some(pid) = self.selected_pid {
+            if let Some(pos) = visible.iter().position(|(_, p)| p.pid == pid) {
+                self.proc_selected = pos;
+                return;
+            }
+        }
+        // Selected process is gone or no longer matches the filter: adopt
+        // the closest visible row so arrow keys keep working.
+        let pos = self.proc_selected.min(visible.len() - 1);
+        let pid = visible[pos].1.pid;
+        self.proc_selected = pos;
+        self.selected_pid = Some(pid);
+    }
+
+    fn set_selected_index(&mut self, index: usize) {
+        let visible = self.visible_processes();
+        if visible.is_empty() {
+            self.proc_selected = 0;
+            self.selected_pid = None;
+            return;
+        }
+        let pos = index.min(visible.len() - 1);
+        let pid = visible[pos].1.pid;
+        self.proc_selected = pos;
+        self.selected_pid = Some(pid);
+    }
+
+    fn close_overlays(&mut self) {
+        self.sort_menu = false;
+        self.kill_pid = None;
+        self.show_help = false;
+        self.detail = None;
+    }
+
+    fn open_signal_menu(&mut self) {
+        if let Some(p) = self.selected_process() {
+            self.kill_pid = Some(p.pid);
+        }
+    }
+
+    /// Time span covered by the graph history at the current refresh rate.
+    pub fn history_window(&self) -> String {
+        let secs = self.interval_ms * HISTORY_CAP as u64 / 1000;
+        if secs >= 60 && secs % 60 == 0 {
+            format!("-{}m", secs / 60)
+        } else if secs >= 60 {
+            format!("-{}m{}s", secs / 60, secs % 60)
+        } else {
+            format!("-{}s", secs)
+        }
     }
 
     /// Visible processes after applying the search filter. Returns indexes into `self.procs`.
@@ -295,10 +308,11 @@ impl App {
         let len = self.visible_processes().len();
         if len == 0 {
             self.proc_selected = 0;
+            self.selected_pid = None;
             return;
         }
         let cur = self.proc_selected as i64 + delta as i64;
-        self.proc_selected = cur.clamp(0, len as i64 - 1) as usize;
+        self.set_selected_index(cur.clamp(0, len as i64 - 1) as usize);
     }
 
     pub fn notify(&mut self, text: impl Into<String>, error: bool) {
@@ -319,10 +333,8 @@ impl App {
     }
 
     pub fn tick(&mut self) {
-        if let Some(msg) = &self.message {
-            if self.message_at.elapsed() > Duration::from_secs(4) && !msg.starts_with("search:") {
-                self.message = None;
-            }
+        if self.message.is_some() && self.message_at.elapsed() > Duration::from_secs(4) {
+            self.message = None;
         }
     }
 
@@ -424,9 +436,11 @@ impl App {
                 }
                 KeyCode::Backspace => {
                     self.search.pop();
+                    self.sync_selection();
                 }
                 KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                     self.search.push(c);
+                    self.sync_selection();
                 }
                 _ => {}
             }
@@ -479,13 +493,6 @@ impl App {
 
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.running = false,
-            KeyCode::Tab => self.dashboard = self.dashboard.next(),
-            KeyCode::BackTab => self.dashboard = self.dashboard.prev(),
-            KeyCode::Char(c) if c.is_ascii_digit() && c != '0' => {
-                if let Some(d) = Dashboard::all().into_iter().find(|d| d.key() == c) {
-                    self.dashboard = d;
-                }
-            }
             KeyCode::Enter => self.open_details(),
             KeyCode::Char('?') => self.show_help = true,
             KeyCode::Char('/') => {
@@ -498,6 +505,7 @@ impl App {
             KeyCode::Char('R') => {
                 self.proc_reverse = !self.proc_reverse;
                 self.sort_processes();
+                self.sync_selection();
             }
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('+') | KeyCode::Char('=') => self.change_interval(-200),
@@ -506,13 +514,13 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::PageDown => self.move_selection(10),
             KeyCode::PageUp => self.move_selection(-10),
-            KeyCode::Home => self.proc_selected = 0,
-            KeyCode::End => self.proc_selected = self.visible_processes().len().saturating_sub(1),
-            KeyCode::Delete | KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(p) = self.selected_process() {
-                    self.kill_pid = Some(p.pid);
-                }
+            KeyCode::Home => self.set_selected_index(0),
+            KeyCode::End => {
+                let len = self.visible_processes().len();
+                self.set_selected_index(len.saturating_sub(1));
             }
+            KeyCode::Delete => self.open_signal_menu(),
+            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => self.open_signal_menu(),
             _ => {}
         }
     }
@@ -526,8 +534,8 @@ impl App {
     fn apply_sort(&mut self) {
         self.proc_sort = SortKey::all()[self.sort_choice];
         self.sort_menu = false;
-        self.proc_selected = 0;
         self.sort_processes();
+        self.sync_selection();
         self.notify(format!("sorted by {}", self.proc_sort.label()), false);
     }
 
@@ -550,6 +558,10 @@ impl App {
 
     pub fn handle_mouse(&mut self, mouse: MouseEvent) {
         self.hover_pos = Some((mouse.column, mouse.row));
+        let overlay_open = self.sort_menu
+            || self.kill_pid.is_some()
+            || self.show_help
+            || self.detail.is_some();
         match mouse.kind {
             MouseEventKind::Moved => {}
             MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
@@ -560,19 +572,38 @@ impl App {
                         break;
                     }
                 }
+                // While an overlay is open only the overlay may react. A click
+                // anywhere else dismisses it instead of changing the process
+                // list behind it.
+                if overlay_open {
+                    match &hit {
+                        Some(Action::Sort(_))
+                        | Some(Action::Signal(_))
+                        | Some(Action::CloseOverlay)
+                        | Some(Action::Quit)
+                        | Some(Action::Help) => {}
+                        _ => {
+                            self.close_overlays();
+                            return;
+                        }
+                    }
+                }
                 match hit {
-                    Some(Action::Dashboard(d)) => self.dashboard = d,
                     Some(Action::SelectProcess(i)) => {
+                        self.set_selected_index(i);
+                        let pid = self.selected_pid.unwrap_or(0);
                         let now = Instant::now();
-                        let double_click = self.last_click.map(|(t, idx)| {
-                            idx == i && now.duration_since(t).as_millis() < 400
-                        }).unwrap_or(false);
-                        self.proc_selected = i;
+                        let double_click = self
+                            .last_click
+                            .map(|(t, last_pid)| {
+                                pid == last_pid && now.duration_since(t).as_millis() < 400
+                            })
+                            .unwrap_or(false);
                         if double_click {
                             self.open_details();
                             self.last_click = None;
                         } else {
-                            self.last_click = Some((now, i));
+                            self.last_click = Some((now, pid));
                         }
                     }
                     Some(Action::Scroll(n)) => self.move_selection(n),
@@ -586,29 +617,17 @@ impl App {
                             self.send_signal(pid);
                         }
                     }
-                    Some(Action::CloseOverlay) => {
-                        self.sort_menu = false;
-                        self.kill_pid = None;
-                        self.show_help = false;
-                        self.detail = None;
-                    }
+                    Some(Action::CloseOverlay) => self.close_overlays(),
                     Some(Action::Quit) => self.running = false,
                     Some(Action::Interval(d)) => self.change_interval(d),
-                    Some(Action::SearchFocus) => {
-                        self.dashboard = Dashboard::Processes;
-                        self.searching = true;
-                    }
                     Some(Action::Help) => self.show_help = !self.show_help,
-                    None => {
-                        if self.sort_menu || self.kill_pid.is_some() || self.show_help {
-                            self.sort_menu = false;
-                            self.kill_pid = None;
-                            self.show_help = false;
-                        }
-                    }
+                    None => {}
                 }
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                if self.sort_menu || self.kill_pid.is_some() || self.show_help {
+                    return;
+                }
                 let dir = if matches!(mouse.kind, MouseEventKind::ScrollUp) { -3 } else { 3 };
                 if self.detail.is_some() {
                     self.scroll_details(dir);
@@ -628,5 +647,108 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proc(pid: u32, name: &str, cpu: f64, mem: f64) -> ProcessInfo {
+        ProcessInfo {
+            pid,
+            name: name.to_string(),
+            cmd: name.to_string(),
+            user: "user".to_string(),
+            state: 'S',
+            threads: 1,
+            cpu,
+            mem,
+            rss_kb: mem as u64,
+            ..ProcessInfo::default()
+        }
+    }
+
+    fn app_with_procs() -> App {
+        let mut app = App::new().unwrap();
+        app.procs = vec![
+            proc(1, "a", 10.0, 1.0),
+            proc(2, "firefox", 90.0, 2.0),
+            proc(3, "c", 50.0, 99.0),
+        ];
+        app.selected_pid = Some(2);
+        app.proc_selected = 1;
+        app
+    }
+
+    #[test]
+    fn selection_follows_process_when_sort_changes() {
+        let mut app = app_with_procs();
+        // Default: CPU descending -> firefox (90) is first.
+        app.sort_processes();
+        app.sync_selection();
+        assert_eq!(app.proc_selected, 0);
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+
+        // Switch to MEM descending -> c (99), firefox (2), a (1).
+        app.proc_sort = SortKey::Mem;
+        app.sort_processes();
+        app.sync_selection();
+        assert_eq!(app.proc_selected, 1);
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+
+        // Reverse it -> a, firefox, c; firefox moved again.
+        app.proc_reverse = false;
+        app.sort_processes();
+        app.sync_selection();
+        assert_eq!(app.proc_selected, 1);
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+    }
+
+    #[test]
+    fn selection_and_arrow_keys_work_after_search() {
+        let mut app = app_with_procs();
+        app.search = "fire".into();
+        app.sync_selection();
+        assert_eq!(app.visible_processes().len(), 1);
+        assert_eq!(app.proc_selected, 0);
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+
+        // Moving past the end must stay on the match, not an unrelated row.
+        app.move_selection(1);
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+        app.set_selected_index(0);
+        assert_eq!(app.selected_pid, Some(2));
+
+        // Clearing the filter restores the full list but keeps firefox selected.
+        app.search.clear();
+        app.sync_selection();
+        assert_eq!(app.selected_process().unwrap().pid, 2);
+    }
+
+    #[test]
+    fn selection_adopts_visible_row_when_process_is_filtered_out() {
+        let mut app = app_with_procs();
+        app.search = "zzz".into();
+        app.sync_selection();
+        assert!(app.selected_process().is_none());
+        assert_eq!(app.proc_selected, 0);
+
+        app.search = "a".into();
+        app.sync_selection();
+        assert_eq!(app.selected_process().unwrap().name, "a");
+        app.move_selection(1);
+        assert!(app.selected_process().is_some());
+    }
+
+    #[test]
+    fn history_window_tracks_refresh_interval() {
+        let mut app = app_with_procs();
+        app.interval_ms = 1000;
+        assert_eq!(app.history_window(), "-2m");
+        app.interval_ms = 200;
+        assert_eq!(app.history_window(), "-24s");
+        app.interval_ms = 5000;
+        assert_eq!(app.history_window(), "-10m");
     }
 }

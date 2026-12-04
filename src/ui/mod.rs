@@ -1,10 +1,6 @@
 pub mod dashboard;
-pub mod overview;
-pub mod processes;
-pub mod temperature;
-pub mod usage;
 
-use crate::app::{Action, App, Dashboard};
+use crate::app::{Action, App};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -23,7 +19,6 @@ pub const MEM_C: Color = Color::Rgb(52, 211, 153);
 pub const DISK_C: Color = Color::Rgb(245, 158, 11);
 pub const NET_DOWN_C: Color = Color::Rgb(34, 211, 238);
 pub const NET_UP_C: Color = Color::Rgb(168, 85, 247);
-pub const OK: Color = Color::Rgb(34, 197, 94);
 
 pub const CYAN: Color = GPU_C;
 pub const GREEN: Color = MEM_C;
@@ -155,9 +150,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &App) {
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     let keys = [
         ("q / Esc", "Quit (or close a menu)"),
-        ("1 2 3 4", "Jump to Overview / Processes / Temperature / Usage"),
-        ("Tab / Shift+Tab", "Cycle dashboards"),
-        ("Mouse", "Click a tab, click a process, scroll to move, click menu items"),
+        ("Mouse", "Click a process, scroll to move, click menu items"),
         ("j / k / ↑ / ↓", "Move process selection"),
         ("PgUp / PgDn", "Move 10 processes"),
         ("/", "Search processes (name, command, user, PID)"),
