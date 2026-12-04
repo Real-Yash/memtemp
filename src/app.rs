@@ -69,6 +69,7 @@ pub enum Action {
     SelectProcess(usize),
     Scroll(i32),
     Sort(usize),
+    Theme(usize),
     Signal(usize),
     CloseOverlay,
     Quit,
@@ -111,6 +112,8 @@ pub struct App {
     pub searching: bool,
     pub sort_menu: bool,
     pub sort_choice: usize,
+    pub theme_menu: bool,
+    pub theme_choice: usize,
     pub kill_pid: Option<u32>,
     pub signal_choice: usize,
     pub show_help: bool,
@@ -159,6 +162,8 @@ impl App {
             searching: false,
             sort_menu: false,
             sort_choice: 2,
+            theme_menu: false,
+            theme_choice: 0,
             kill_pid: None,
             signal_choice: 1, // SIGKILL by default (index 1)
             show_help: false,
@@ -259,6 +264,7 @@ impl App {
 
     fn close_overlays(&mut self) {
         self.sort_menu = false;
+        self.theme_menu = false;
         self.kill_pid = None;
         self.show_help = false;
         self.detail = None;
@@ -472,6 +478,34 @@ impl App {
             return;
         }
 
+        if self.theme_menu {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.theme_choice = self.theme_choice.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.theme_choice = (self.theme_choice + 1).min(crate::ui::theme_count().saturating_sub(1));
+                }
+                KeyCode::Enter => {
+                    crate::ui::set_theme_index(self.theme_choice);
+                    self.theme_menu = false;
+                    self.notify(format!("theme: {}", crate::ui::theme_name(self.theme_choice)), false);
+                }
+                KeyCode::Esc => self.theme_menu = false,
+                KeyCode::Char(c) if c.is_ascii_digit() => {
+                    let n = c.to_digit(10).unwrap() as usize;
+                    if n > 0 && n <= crate::ui::theme_count() {
+                        self.theme_choice = n - 1;
+                        crate::ui::set_theme_index(self.theme_choice);
+                        self.theme_menu = false;
+                        self.notify(format!("theme: {}", crate::ui::theme_name(self.theme_choice)), false);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+
         if let Some(pid) = self.kill_pid {
             match key.code {
                 KeyCode::Up | KeyCode::Char('k') => {
@@ -504,6 +538,15 @@ impl App {
             KeyCode::Char('s') => {
                 self.sort_menu = true;
                 self.sort_choice = SortKey::all().iter().position(|k| *k == self.proc_sort).unwrap_or(0);
+            }
+            KeyCode::Char('t') => {
+                self.theme_menu = true;
+                self.theme_choice = crate::ui::theme_index();
+            }
+            KeyCode::Char('g') => {
+                let next = (crate::ui::graph_index() + 1) % crate::ui::graph_count();
+                crate::ui::set_graph_index(next);
+                self.notify(format!("graph: {}", crate::ui::graph_name(next)), false);
             }
             KeyCode::Char('R') => {
                 self.proc_reverse = !self.proc_reverse;
@@ -562,6 +605,7 @@ impl App {
     pub fn handle_mouse(&mut self, mouse: MouseEvent) {
         self.hover_pos = Some((mouse.column, mouse.row));
         let overlay_open = self.sort_menu
+            || self.theme_menu
             || self.kill_pid.is_some()
             || self.show_help
             || self.detail.is_some();
@@ -581,6 +625,7 @@ impl App {
                 if overlay_open {
                     match &hit {
                         Some(Action::Sort(_))
+                        | Some(Action::Theme(_))
                         | Some(Action::Signal(_))
                         | Some(Action::CloseOverlay)
                         | Some(Action::Quit)
@@ -614,6 +659,12 @@ impl App {
                         self.sort_choice = i;
                         self.apply_sort();
                     }
+                    Some(Action::Theme(i)) => {
+                        self.theme_choice = i;
+                        crate::ui::set_theme_index(i);
+                        self.theme_menu = false;
+                        self.notify(format!("theme: {}", crate::ui::theme_name(i)), false);
+                    }
                     Some(Action::Signal(i)) => {
                         self.signal_choice = i;
                         if let Some(pid) = self.kill_pid {
@@ -628,7 +679,7 @@ impl App {
                 }
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                if self.sort_menu || self.kill_pid.is_some() || self.show_help {
+                if self.sort_menu || self.theme_menu || self.kill_pid.is_some() || self.show_help {
                     return;
                 }
                 let dir = if matches!(mouse.kind, MouseEventKind::ScrollUp) { -3 } else { 3 };
