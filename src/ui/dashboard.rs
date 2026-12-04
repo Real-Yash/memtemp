@@ -140,6 +140,11 @@ fn draw_gpu(f: &mut Frame, area: Rect, app: &App) {
                 Span::styled(bar(ratio, w), Style::default().fg(GPU_C())),
                 Span::styled(format!(" {}/{}", format_bytes(gpu.vram_used as f64), format_bytes(gpu.vram_total as f64)), Style::default().fg(TEXT())),
             ]));
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled(" VRAM ", Style::default().fg(MUTED())),
+                Span::styled("N/A", Style::default().fg(DARK())),
+            ]));
         }
         if let Some(busy) = gpu.busy_pct {
             let r = busy / 100.0;
@@ -148,6 +153,11 @@ fn draw_gpu(f: &mut Frame, area: Rect, app: &App) {
                 Span::styled(" BUSY ", Style::default().fg(MUTED())),
                 Span::styled(bar(r, w), Style::default().fg(usage_color(r))),
                 Span::styled(format!(" {:>3.0}%", busy), Style::default().fg(usage_color(r))),
+            ]));
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled(" BUSY ", Style::default().fg(MUTED())),
+                Span::styled("N/A", Style::default().fg(DARK())),
             ]));
         }
         f.render_widget(Paragraph::new(lines).block(panel_block(Line::from(Span::styled(format!(" GPU {} ", i + 1), Style::default().fg(GPU_C()).add_modifier(Modifier::BOLD))), GPU_C())), chunks[i]);
