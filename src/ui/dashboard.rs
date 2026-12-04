@@ -1,5 +1,5 @@
 use crate::app::{Action, App, SIGNALS, SortKey};
-use crate::ui::{border, format_bytes, format_rate, BG, BLUE, BORDER, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MAGENTA, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, OK, PANEL, RED, TEXT, YELLOW};
+use crate::ui::{border, format_bytes, format_rate, panel_block, BLUE, BORDER, BORDER_DIM, CPU_C, DARK, DISK_C, GPU_C, GRAY, GREEN, MEM_C, MUTED, NET_DOWN_C, NET_UP_C, PANEL, RED, TEXT, YELLOW};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::Marker;
@@ -84,10 +84,10 @@ fn draw_cpu(f: &mut Frame, area: Rect, app: &App) {
         Span::styled(format!("{}MHz{}", app.cpu.freq_mhz, temp_str), Style::default().fg(MUTED)),
     ]);
     let chart = Chart::new(datasets)
-        .block(border().title(title))
+        .block(panel_block(title, CPU_C))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, points.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
-        .y_axis(Axis::default().bounds([0.0, 100.0]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled("50", Style::default().fg(MUTED)), Span::styled("100", Style::default().fg(MUTED))]));
+        .x_axis(Axis::default().bounds([0.0, points.len().max(2) as f64]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .y_axis(Axis::default().bounds([0.0, 100.0]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled("50", Style::default().fg(MUTED)), Span::styled("100", Style::default().fg(MUTED))]));
     f.render_widget(chart, chunks[0]);
 
     let bar_w = chunks[2].width.saturating_sub(16).min(20) as usize;
@@ -100,15 +100,18 @@ fn draw_cpu(f: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!(" {:>3.0}%", u), Style::default().fg(c)),
         ])
     }).collect();
-    f.render_widget(Paragraph::new(lines).block(border().title(Span::styled(" Cores ", Style::default().fg(CPU_C).add_modifier(Modifier::BOLD)))), chunks[2]);
+    f.render_widget(Paragraph::new(lines).block(panel_block(Line::from(Span::styled(" Cores ", Style::default().fg(CPU_C).add_modifier(Modifier::BOLD))), CPU_C)), chunks[2]);
 }
 
 fn draw_gpu(f: &mut Frame, area: Rect, app: &App) {
     if app.gpus.is_empty() {
         f.render_widget(
-            Paragraph::new(" No GPU detected in /sys/class/drm or /proc/driver/nvidia")
-                .style(Style::default().fg(DARK))
-                .block(border().title(" GPU ")),
+            Paragraph::new(Line::from(vec![
+                Span::styled(" No GPU detected ", Style::default().fg(MUTED)),
+                Span::styled("(checked /sys/class/drm and nvidia-smi)", Style::default().fg(DARK)),
+            ]))
+                .style(Style::default().bg(PANEL))
+                .block(panel_block(Line::from(Span::styled(" GPU ", Style::default().fg(GPU_C).add_modifier(Modifier::BOLD))), GPU_C)),
             area,
         );
         return;
@@ -141,7 +144,7 @@ fn draw_gpu(f: &mut Frame, area: Rect, app: &App) {
                 Span::styled(format!(" {:>3.0}%", busy), Style::default().fg(usage_color(r))),
             ]));
         }
-        f.render_widget(Paragraph::new(lines).block(border().title(Span::styled(format!(" GPU {} ", i + 1), Style::default().fg(GPU_C).add_modifier(Modifier::BOLD)))), chunks[i]);
+        f.render_widget(Paragraph::new(lines).block(panel_block(Line::from(Span::styled(format!(" GPU {} ", i + 1), Style::default().fg(GPU_C).add_modifier(Modifier::BOLD))), GPU_C)), chunks[i]);
     }
 }
 
@@ -163,7 +166,7 @@ fn draw_memory(f: &mut Frame, area: Rect, app: &App) {
     bar_spans.push(Span::styled("█".repeat(u), Style::default().fg(MEM_C)));
     bar_spans.push(Span::styled("█".repeat(b), Style::default().fg(DISK_C)));
     bar_spans.push(Span::styled("█".repeat(c), Style::default().fg(BLUE)));
-    bar_spans.push(Span::styled("░".repeat(fz), Style::default().fg(BORDER)));
+    bar_spans.push(Span::styled("░".repeat(fz), Style::default().fg(BORDER_DIM)));
 
     let swap_w = w;
     let sr = m.swap_ratio();
@@ -190,10 +193,10 @@ fn draw_memory(f: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!(" {:>5.1}%  {}/{}", sr * 100.0, format_bytes(m.swap_used_kb as f64 * 1024.0), format_bytes(m.swap_total_kb as f64 * 1024.0)), Style::default().fg(MUTED)),
         ]),
     ];
-    f.render_widget(Paragraph::new(lines).block(border().title(Line::from(vec![
+    f.render_widget(Paragraph::new(lines).block(panel_block(Line::from(vec![
         Span::styled(" Memory ", Style::default().fg(MEM_C).add_modifier(Modifier::BOLD)),
         Span::styled(format!(" {} / {} ", format_bytes(m.used_kb as f64 * 1024.0), format_bytes(m.total_kb as f64 * 1024.0)), Style::default().fg(MUTED)),
-    ]))), area);
+    ]), MEM_C)), area);
 }
 
 fn draw_disk(f: &mut Frame, area: Rect, app: &App) {
@@ -208,16 +211,16 @@ fn draw_disk(f: &mut Frame, area: Rect, app: &App) {
     let total_r: f64 = app.disks.iter().map(|d| d.read_rate).sum();
     let total_w: f64 = app.disks.iter().map(|d| d.write_rate).sum();
     let chart = Chart::new(datasets)
-        .block(border().title(Line::from(vec![
+        .block(panel_block(Line::from(vec![
             Span::styled(" Disk I/O ", Style::default().fg(DISK_C).add_modifier(Modifier::BOLD)),
             Span::styled(" R ", Style::default().fg(MEM_C)),
             Span::styled(format_rate(total_r), Style::default().fg(TEXT)),
             Span::styled("  W ", Style::default().fg(DISK_C)),
             Span::styled(format_rate(total_w), Style::default().fg(TEXT)),
-        ])))
+        ]), DISK_C))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, read.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
-        .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
+        .x_axis(Axis::default().bounds([0.0, read.len().max(2) as f64]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
     f.render_widget(chart, chunks[0]);
 
     let rows: Vec<Row> = app.mounts.iter().take(6).map(|m| {
@@ -230,7 +233,8 @@ fn draw_disk(f: &mut Frame, area: Rect, app: &App) {
         ])
     }).collect();
     let table = Table::new(rows, [Constraint::Min(8), Constraint::Length(5), Constraint::Min(12)])
-        .block(border().title(Span::styled(" Mounts ", Style::default().fg(DISK_C).add_modifier(Modifier::BOLD))));
+        .block(panel_block(Line::from(Span::styled(" Mounts ", Style::default().fg(DISK_C).add_modifier(Modifier::BOLD))), DISK_C))
+        .column_spacing(1);
     f.render_widget(table, chunks[1]);
 }
 
@@ -255,10 +259,10 @@ fn draw_network(f: &mut Frame, area: Rect, app: &App) {
         legend.push(Span::styled(format!(" ↓{} ↑{}", format_rate(iface.rx_rate), format_rate(iface.tx_rate)), Style::default().fg(MUTED)));
     }
     let chart = Chart::new(datasets)
-        .block(border().title(Span::styled(" Network ", Style::default().fg(NET_DOWN_C).add_modifier(Modifier::BOLD))).title_bottom(Line::from(legend)))
+        .block(panel_block(Line::from(Span::styled(" Network ", Style::default().fg(NET_DOWN_C).add_modifier(Modifier::BOLD))), NET_DOWN_C).title_bottom(Line::from(legend)))
         .style(Style::default().bg(PANEL))
-        .x_axis(Axis::default().bounds([0.0, rx.len().max(2) as f64]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
-        .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
+        .x_axis(Axis::default().bounds([0.0, rx.len().max(2) as f64]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("-2m", Style::default().fg(MUTED)), Span::styled("now", Style::default().fg(MUTED))]))
+        .y_axis(Axis::default().bounds([0.0, max]).style(Style::default().fg(BORDER_DIM)).labels(vec![Span::styled("0", Style::default().fg(MUTED)), Span::styled(format_bytes(max / 2.0), Style::default().fg(MUTED)), Span::styled(format_bytes(max), Style::default().fg(MUTED))]));
     f.render_widget(chart, area);
 }
 
@@ -298,15 +302,24 @@ fn draw_processes(f: &mut Frame, area: Rect, app: &mut App) {
         Span::styled(format!("{}/{} ", len, app.procs.len()), Style::default().fg(MUTED)),
         Span::styled(format!("{}{}", app.proc_sort.label(), search_info), Style::default().fg(TEXT)),
     ]);
-    let header = Row::new(vec![" PID", "CPU%", "MEM%", "NAME"]).style(Style::default().fg(MUTED).add_modifier(Modifier::BOLD)).bottom_margin(1);
+    let header = Row::new(vec![" PID", "CPU%", "MEM%", "NAME"]).style(Style::default().fg(MUTED).add_modifier(Modifier::BOLD)).bottom_margin(0);
     let bottom = if app.searching {
-        Line::from(vec![Span::styled(" typing... Esc/Enter to close ", Style::default().fg(DISK_C))])
+        Line::from(vec![Span::styled(" typing…  Esc/Enter close ", Style::default().fg(DISK_C).add_modifier(Modifier::BOLD))])
     } else {
-        Line::from(Span::styled(" Enter details  / find  s sort  ^d kill ", Style::default().fg(MUTED)))
+        Line::from(vec![
+            Span::styled(" Enter ", Style::default().fg(TEXT)),
+            Span::styled("details  ", Style::default().fg(MUTED)),
+            Span::styled("/ ", Style::default().fg(TEXT)),
+            Span::styled("find  ", Style::default().fg(MUTED)),
+            Span::styled("s ", Style::default().fg(TEXT)),
+            Span::styled("sort  ", Style::default().fg(MUTED)),
+            Span::styled("^d ", Style::default().fg(TEXT)),
+            Span::styled("kill ", Style::default().fg(MUTED)),
+        ])
     };
     let table = Table::new(rows, [Constraint::Length(7), Constraint::Length(6), Constraint::Length(6), Constraint::Min(8)])
         .header(header)
-        .block(border().title(title).title_bottom(bottom))
+        .block(panel_block(title, CPU_C).title_bottom(bottom))
         .column_spacing(2);
     f.render_widget(table, area);
 }
@@ -328,7 +341,7 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
 fn draw_sort_menu(f: &mut Frame, area: Rect, app: &mut App) {
     let rect = centered(area, 38, 12);
     f.render_widget(Clear, rect);
-    f.render_widget(Block::default().title(" Sort by ").borders(Borders::ALL).border_style(Style::default().fg(CPU_C)).style(Style::default().bg(PANEL)), rect);
+    f.render_widget(panel_block(Line::from(Span::styled(" Sort by ", Style::default().fg(CPU_C).add_modifier(Modifier::BOLD))), CPU_C), rect);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     for (i, key) in SortKey::all().iter().enumerate() {
         let selected = i == app.sort_choice;
@@ -344,7 +357,7 @@ fn draw_kill_menu(f: &mut Frame, area: Rect, pid: u32, app: &mut App) {
     let name = app.procs.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
     let rect = centered(area, 46, 12);
     f.render_widget(Clear, rect);
-    f.render_widget(Block::default().title(format!(" Signal PID {} ({}) ", pid, name)).borders(Borders::ALL).border_style(Style::default().fg(RED)).style(Style::default().bg(PANEL)), rect);
+    f.render_widget(panel_block(Line::from(Span::styled(format!(" Signal PID {} ({}) ", pid, name), Style::default().fg(RED).add_modifier(Modifier::BOLD))), RED), rect);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     for (i, (name, sig)) in SIGNALS.iter().enumerate() {
         let selected = i == app.signal_choice;
@@ -361,7 +374,7 @@ fn draw_detail(f: &mut Frame, area: Rect, app: &mut App) {
     let Some(d) = &app.detail else { return };
     let rect = centered(area, area.width.saturating_sub(8).min(100), area.height.saturating_sub(4).min(28));
     f.render_widget(Clear, rect);
-    f.render_widget(Block::default().title(format!(" Process {} - {} ", d.pid, d.name)).borders(Borders::ALL).border_style(Style::default().fg(CPU_C)).style(Style::default().bg(PANEL)), rect);
+    f.render_widget(panel_block(Line::from(Span::styled(format!(" Process {} - {} ", d.pid, d.name), Style::default().fg(CPU_C).add_modifier(Modifier::BOLD))), CPU_C), rect);
     let inner = Rect::new(rect.x + 2, rect.y + 1, rect.width.saturating_sub(4), rect.height.saturating_sub(2));
     let mut lines = vec![
         Line::from(vec![Span::styled("CMD  ", Style::default().fg(DARK)), Span::styled(d.cmd.clone(), Style::default().fg(GRAY))]),

@@ -10,25 +10,28 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use ratatui::Frame;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const BG: Color = Color::Rgb(11, 13, 18);
-pub const PANEL: Color = Color::Rgb(17, 20, 28);
-pub const BORDER: Color = Color::Rgb(52, 48, 68);
-pub const TEXT: Color = Color::Rgb(226, 232, 240);
-pub const MUTED: Color = Color::Rgb(148, 163, 184);
+pub const BG: Color = Color::Rgb(13, 17, 23);
+pub const PANEL: Color = Color::Rgb(22, 27, 34);
+pub const PANEL_ALT: Color = Color::Rgb(28, 33, 42);
+pub const BORDER: Color = Color::Rgb(72, 82, 100);
+pub const BORDER_DIM: Color = Color::Rgb(48, 56, 72);
+pub const TEXT: Color = Color::Rgb(230, 237, 243);
+pub const MUTED: Color = Color::Rgb(139, 148, 158);
 
-pub const CPU_C: Color = Color::Rgb(168, 85, 247);
-pub const GPU_C: Color = Color::Rgb(34, 211, 238);
-pub const MEM_C: Color = Color::Rgb(52, 211, 153);
-pub const DISK_C: Color = Color::Rgb(245, 158, 11);
-pub const NET_DOWN_C: Color = Color::Rgb(34, 211, 238);
-pub const NET_UP_C: Color = Color::Rgb(168, 85, 247);
-pub const OK: Color = Color::Rgb(34, 197, 94);
+pub const CPU_C: Color = Color::Rgb(167, 139, 250);
+pub const GPU_C: Color = Color::Rgb(56, 189, 248);
+pub const MEM_C: Color = Color::Rgb(74, 222, 128);
+pub const DISK_C: Color = Color::Rgb(251, 191, 36);
+pub const NET_DOWN_C: Color = Color::Rgb(56, 189, 248);
+pub const NET_UP_C: Color = Color::Rgb(167, 139, 250);
+pub const OK: Color = Color::Rgb(74, 222, 128);
 
 pub const CYAN: Color = GPU_C;
 pub const GREEN: Color = MEM_C;
 pub const YELLOW: Color = DISK_C;
-pub const RED: Color = Color::Rgb(239, 68, 68);
+pub const RED: Color = Color::Rgb(248, 113, 113);
 pub const MAGENTA: Color = CPU_C;
 pub const BLUE: Color = Color::Rgb(96, 165, 250);
 pub const GRAY: Color = TEXT;
@@ -61,6 +64,31 @@ pub fn border() -> Block<'static> {
         .style(Style::default().bg(PANEL))
 }
 
+pub fn panel_block(title: Line<'static>, accent: Color) -> Block<'static> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(accent))
+        .title(title)
+        .style(Style::default().bg(PANEL))
+}
+
+pub fn panel_title(label: &str, accent: Color) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!(" {} ", label), Style::default().fg(accent).add_modifier(Modifier::BOLD)),
+    ])
+}
+
+fn local_time_string() -> String {
+    unsafe {
+        let mut t: libc::time_t = 0;
+        libc::time(&mut t as *mut libc::time_t);
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t as *const libc::time_t, &mut tm as *mut libc::tm);
+        format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+    }
+}
+
 pub fn render(f: &mut Frame, app: &mut App) {
     app.regions.clear();
     let area = f.area();
@@ -69,7 +97,7 @@ pub fn render(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(0),
-        Constraint::Length(1),
+        Constraint::Length(3),
     ])
     .split(area);
 
@@ -88,22 +116,36 @@ fn render_header(f: &mut Frame, area: Rect, app: &mut App) {
     let title_line = Line::from(vec![
         Span::styled(
             "  memtemp  ",
-            Style::default().fg(Color::Rgb(16, 18, 24)).bg(CYAN).add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Rgb(13, 17, 23)).bg(CYAN).add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
         Span::styled("host ", Style::default().fg(DARK)),
         Span::styled(app.host.hostname.clone(), Style::default().fg(GREEN).add_modifier(Modifier::BOLD)),
-        Span::raw("    "),
+        Span::raw("   "),
         Span::styled("up ", Style::default().fg(DARK)),
         Span::styled(app.host.uptime_string(), Style::default().fg(YELLOW)),
-        Span::raw("    "),
+        Span::raw("   "),
         Span::styled("load ", Style::default().fg(DARK)),
         Span::styled(
             format!("{:.2}  {:.2}  {:.2}", load[0], load[1], load[2]),
             Style::default().fg(MAGENTA),
         ),
     ]);
+
+    let mut right: Vec<Span> = Vec::new();
+    right.push(Span::styled(local_time_string(), Style::default().fg(TEXT).add_modifier(Modifier::BOLD)));
+    if let Some(bat) = app.battery.display() {
+        let pct = app.battery.percent.unwrap_or(0);
+        let status = app.battery.status.to_ascii_lowercase();
+        let charging = status.contains("charging") && !status.contains("dis") && !status.contains("not");
+        let color = if charging || pct >= 50 { GREEN } else if pct >= 20 { YELLOW } else { RED };
+        right.push(Span::raw("   "));
+        right.push(Span::styled(bat, Style::default().fg(color).add_modifier(Modifier::BOLD)));
+    }
+    right.push(Span::raw("  "));
+
     f.render_widget(Paragraph::new(title_line).style(Style::default().bg(BG)), area);
+    f.render_widget(Paragraph::new(Line::from(right)).alignment(Alignment::Right), area);
 }
 
 fn push_button<'a>(
@@ -125,17 +167,26 @@ fn push_button<'a>(
 }
 
 fn render_footer(f: &mut Frame, area: Rect, app: &mut App) {
-    let hint = " q quit | j/k select | Enter details | / find | s sort | Ctrl+d kill | + / - speed | ? help ";
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(BORDER))
+        .style(Style::default().bg(PANEL));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let hint = " q quit  •  j/k select  •  Enter details  •  / find  •  s sort  •  ^d kill  •  +/- speed  •  ? help ";
     let mut spans = vec![Span::styled(hint, Style::default().fg(DARK))];
-    let mut x = area.x + 1 + hint.len() as u16;
-    push_button(&mut spans, &mut x, area.y, "-", Action::Interval(200), YELLOW, app);
+    let mut x = inner.x + 1 + hint.chars().count() as u16;
+    let y = inner.y;
+    push_button(&mut spans, &mut x, y, "-", Action::Interval(200), YELLOW, app);
     let interval = format!(" {}ms ", app.interval_ms);
     spans.push(Span::styled(interval.clone(), Style::default().fg(GRAY)));
-    x += interval.len() as u16;
-    push_button(&mut spans, &mut x, area.y, "+", Action::Interval(-200), YELLOW, app);
-    push_button(&mut spans, &mut x, area.y, "?", Action::Help, BLUE, app);
-    push_button(&mut spans, &mut x, area.y, "quit", Action::Quit, RED, app);
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    x += interval.chars().count() as u16;
+    push_button(&mut spans, &mut x, y, "+", Action::Interval(-200), YELLOW, app);
+    push_button(&mut spans, &mut x, y, "?", Action::Help, BLUE, app);
+    push_button(&mut spans, &mut x, y, "quit", Action::Quit, RED, app);
+    f.render_widget(Paragraph::new(Line::from(spans)).style(Style::default().bg(PANEL)), inner);
 }
 
 fn render_help(f: &mut Frame, area: Rect, app: &App) {

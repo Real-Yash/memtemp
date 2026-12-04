@@ -1,5 +1,5 @@
 use crate::history::History;
-use crate::system::{Collector, CpuData, DiskIo, GpuInfo, HostInfo, MemoryData, Mount, NetData, ProcessInfo, TempSensor};
+use crate::system::{BatteryInfo, Collector, CpuData, DiskIo, GpuInfo, HostInfo, MemoryData, Mount, NetData, ProcessInfo, TempSensor};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::collections::HashMap;
@@ -138,6 +138,7 @@ pub struct App {
     pub procs: Vec<ProcessInfo>,
     pub temps: Vec<TempSensor>,
     pub gpus: Vec<GpuInfo>,
+    pub battery: BatteryInfo,
 
     pub hist_cpu: History,
     pub hist_net_rx: History,
@@ -188,6 +189,7 @@ impl App {
             procs: Vec::new(),
             temps: Vec::new(),
             gpus: Vec::new(),
+            battery: BatteryInfo::default(),
             hist_cpu: History::new(HISTORY_CAP),
             hist_net_rx: History::new(HISTORY_CAP),
             hist_net_tx: History::new(HISTORY_CAP),
@@ -227,6 +229,7 @@ impl App {
         self.mounts = self.collector.collect_mounts();
         self.temps = self.collector.collect_temperatures();
         self.gpus = self.collector.collect_gpus();
+        self.battery = crate::system::Collector::read_battery();
         self.procs = self.collector.collect_processes(self.mem.total_kb);
         self.collector.mark_refreshed();
         self.sort_processes();
