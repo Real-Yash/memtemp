@@ -164,6 +164,39 @@ pub struct TempSensor {
     pub crit: Option<f64>,
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct BatteryInfo {
+    pub percent: Option<u8>,
+    pub status: String,
+}
+
+impl BatteryInfo {
+    pub fn display(&self) -> Option<String> {
+        let pct = self.percent?;
+        let status = self.status.to_ascii_lowercase();
+        let charging = status.contains("charging") && !status.contains("dis") && !status.contains("not");
+        let icon = if charging {
+            "⚡"
+        } else if pct >= 90 {
+            "●"
+        } else if pct >= 60 {
+            "◕"
+        } else if pct >= 30 {
+            "◔"
+        } else {
+            "◌"
+        };
+        let label = match status.as_str() {
+            "charging" => "charging",
+            "discharging" => "discharging",
+            "full" => "full",
+            "not charging" => "not charging",
+            _ => "battery",
+        };
+        Some(format!("{} {}% {}", icon, pct, label))
+    }
+}
+
 fn ratio(part: u64, total: u64) -> f64 {
     if total == 0 {
         0.0
@@ -840,5 +873,28 @@ impl Collector {
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out.dedup_by(|a, b| a.name == b.name);
         out
+    }
+
+    pub fn read_battery() -> BatteryInfo {
+        let base = Path::new("/sys/class/power_supply");
+        let Ok(entries) = fs::read_dir(base) else {
+            return BatteryInfo::default();
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let typ = read(path.join("type")).unwrap_or_default();
+            if typ.trim().to_ascii_lowercase() != "battery" {
+                continue;
+            }
+            let percent = read(path.join("capacity")).and_then(|s| parse_number::<u8>(s.trim()));
+            let status = read(path.join("status")).unwrap_or_default().trim().to_string();
+            if percent.is_some() || !status.is_empty() {
+                return BatteryInfo {
+                    percent,
+                    status: if status.is_empty() { "Unknown".into() } else { status },
+                };
+            }
+        }
+        BatteryInfo::default()
     }
 }
