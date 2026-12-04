@@ -8,6 +8,6 @@ pkgbase = memtemp
 	makedepends = cargo
 	depends = gcc-libs
 	source = memtemp-0.1.0.tar.gz::https://github.com/Real-Yash/memtemp/archive/v0.1.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 60497ffa3356c3293ef0f0d89750b5b206aee2c6d37b1fac85be8bc20987dce5
 
 pkgname = memtemp
