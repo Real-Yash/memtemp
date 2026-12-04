@@ -734,9 +734,50 @@ impl Collector {
         out
     }
 
+    fn normalize_pci_bus(s: &str) -> String {
+        let s = s.trim().to_lowercase();
+        let parts: Vec<&str> = s.split(':').collect();
+        if parts.len() == 3 {
+            let domain = parts[0];
+            let domain4 = if domain.len() > 4 { &domain[domain.len() - 4..] } else { domain };
+            return format!("{}:{}:{}", domain4, parts[1], parts[2]);
+        }
+        s
+    }
+
+    fn nvidia_smi_stats() -> HashMap<String, (u64, u64, Option<f64>)> {
+        let mut out = HashMap::new();
+        let Ok(cmd) = std::process::Command::new("nvidia-smi")
+            .args([
+                "--query-gpu=pci.bus_id,memory.total,memory.used,utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ])
+            .output()
+        else {
+            return out;
+        };
+        if !cmd.status.success() {
+            return out;
+        }
+        let text = String::from_utf8_lossy(&cmd.stdout);
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+            if parts.len() < 4 {
+                continue;
+            }
+            let bus = Self::normalize_pci_bus(parts[0]);
+            let total = parts[1].parse::<u64>().unwrap_or(0) * 1024 * 1024;
+            let used = parts[2].parse::<u64>().unwrap_or(0) * 1024 * 1024;
+            let busy = parts[3].parse::<f64>().ok();
+            out.insert(bus, (total, used, busy));
+        }
+        out
+    }
+
     pub fn collect_gpus(&self) -> Vec<GpuInfo> {
         let mut gpus = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let smi = Self::nvidia_smi_stats();
 
         // NVIDIA via /proc/driver/nvidia/gpus
         if let Ok(entries) = fs::read_dir("/proc/driver/nvidia/gpus") {
@@ -752,9 +793,14 @@ impl Collector {
                 if name.is_empty() { name = "NVIDIA GPU".to_string(); }
                 let key = name.clone();
                 if seen.insert(key) {
-                    // try VRAM from drm card matching same pci bus
+                    // try VRAM/busy from drm card matching same pci bus, then nvidia-smi
                     let bus = entry.file_name().to_string_lossy().to_string();
-                    let (vram_total, vram_used, busy) = drm_stats_for_pci(&bus);
+                    let (mut vram_total, mut vram_used, mut busy) = drm_stats_for_pci(&bus);
+                    if let Some((t, u, b)) = smi.get(&Self::normalize_pci_bus(&bus)) {
+                        if vram_total == 0 { vram_total = *t; }
+                        if vram_used == 0 { vram_used = *u; }
+                        if busy.is_none() { busy = *b; }
+                    }
                     gpus.push(GpuInfo {
                         name,
                         vendor: "NVIDIA".to_string(),
@@ -793,12 +839,26 @@ impl Collector {
                 let key = format!("{}{}", vendor_id, device_id);
                 if !seen.insert(key) { continue; }
 
-                let vram_total = read(dev.join("mem_info_vram_total"))
+                let mut vram_total = read(dev.join("mem_info_vram_total"))
                     .and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-                let vram_used = read(dev.join("mem_info_vram_used"))
+                let mut vram_used = read(dev.join("mem_info_vram_used"))
                     .and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-                let busy_pct = read(dev.join("gpu_busy_percent"))
+                let mut busy_pct = read(dev.join("gpu_busy_percent"))
                     .and_then(|s| s.trim().parse::<f64>().ok());
+
+                if vendor == "NVIDIA" {
+                    let bus = read(dev.join("uevent"))
+                        .unwrap_or_default()
+                        .lines()
+                        .find_map(|l| l.strip_prefix("PCI_SLOT_NAME="))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default();
+                    if let Some((t, u, b)) = smi.get(&Self::normalize_pci_bus(&bus)) {
+                        if vram_total == 0 { vram_total = *t; }
+                        if vram_used == 0 { vram_used = *u; }
+                        if busy_pct.is_none() { busy_pct = *b; }
+                    }
+                }
 
                 gpus.push(GpuInfo { name, vendor, vram_total, vram_used, busy_pct });
             }

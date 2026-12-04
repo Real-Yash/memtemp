@@ -120,10 +120,14 @@ fn draw_gpu(f: &mut Frame, area: Rect, app: &App) {
         app.gpus.iter().map(|_| Constraint::Ratio(1, app.gpus.len() as u32)).collect::<Vec<_>>()
     ).split(area);
     for (i, gpu) in app.gpus.iter().enumerate() {
+        let display_name = if gpu.name.to_ascii_lowercase().starts_with(&gpu.vendor.to_ascii_lowercase()) {
+            gpu.name.clone()
+        } else {
+            format!("{} {}", gpu.vendor, gpu.name)
+        };
         let mut lines = vec![
             Line::from(vec![
-                Span::styled(format!("{} ", gpu.vendor), Style::default().fg(GPU_C).add_modifier(Modifier::BOLD)),
-                Span::styled(gpu.name.clone(), Style::default().fg(TEXT)),
+                Span::styled(display_name, Style::default().fg(TEXT)),
             ]),
         ];
         if gpu.vram_total > 0 {
